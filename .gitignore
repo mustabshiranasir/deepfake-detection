@@ -1,0 +1,8 @@
+# Model weights are too big for git: they go in the GitHub Release instead
+saved_models/baselines/*.keras
+*.weights.h5
+
+# Python cache
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

@@ -1,0 +1,11 @@
+# Pinned Python libraries.
+# These are placeholders. Step 6 of the guide makes Kaggle write its exact
+# versions into this file, so the pins match the machine we trained on.
+tensorflow==2.18.0
+keras==3.8.0
+numpy==1.26.4
+pandas==2.2.3
+scikit-learn==1.2.2
+matplotlib==3.7.5
+PyYAML==6.0.2
+pillow==11.0.0

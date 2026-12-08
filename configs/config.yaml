@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------
+# Settings for the whole project (Lab 3)
+# Change values here, not inside the .py files
+# ---------------------------------------------------------------
+
+# Fixed random seed, so every run gives the same split
+seed: 42
+
+# Folder where the "140k Real and Fake Faces" dataset is
+# On Kaggle the attached dataset is somewhere inside /kaggle/input
+# The code searches this folder for "real" and "fake" image folders
+data_dir: /kaggle/input
+
+# How many images we use from each class (10k real + 10k fake = 20k)
+images_per_class: 10000
+
+# Split ratios (train / validation / test)
+train_ratio: 0.70
+val_ratio: 0.15
+test_ratio: 0.15
+
+# Image settings
+image_size: 224        # every image is resized to 224 x 224
+channels: 3            # RGB
+
+# Training settings (same for all 4 baselines)
+batch_size: 32
+epochs: 10             # maximum epochs (early stopping may stop earlier)
+learning_rate: 0.0001
+patience: 3            # early stopping waits this many epochs
+mixed_precision: true  # faster on Kaggle T4 GPU, set false if you get errors
+
+# The 4 baseline models
+baselines:
+  - mobilenetv2
+  - efficientnetb0
+  - resnet50
+  - densenet121
+
+# Output folders
+preprocessors_dir: saved_models/preprocessors
+baselines_dir: saved_models/baselines
+manifest_path: saved_models/weights_manifest.json
+experiments_dir: experiments
+
+# Your GitHub repository (used by download_weights.py to get the weights
+# from the v1.0-lab3 release). Change this to your own username/repo.
+github_repo: mustabshiranasir/deepfake-detection
+release_tag: v1.0-lab3

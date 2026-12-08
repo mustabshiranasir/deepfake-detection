@@ -121,7 +121,8 @@ def train_one(name, number, config, train_df, val_df):
     # Save the final best model WITHOUT the optimizer state (file is ~3x smaller).
     # We build a fresh, uncompiled copy of the model and give it the best weights.
     # built with ImageNet weights so EfficientNet keeps its input-scaling layer
-    clean_model = build_model(name, config["image_size"])    clean_model.set_weights(model.get_weights())
+    clean_model = build_model(name, config["image_size"])    
+    clean_model.set_weights(model.get_weights())
     clean_model.save(final_path)
     os.remove(ckpt_path)   # the temporary checkpoint is not needed anymore
 

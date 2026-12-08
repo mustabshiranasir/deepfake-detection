@@ -1,0 +1,11 @@
+{
+  "image_size": [
+    224,
+    224
+  ],
+  "channels": 3,
+  "resize_method": "bilinear",
+  "input_pixel_range": "0-255 float32, then each model's own keras preprocess_input",
+  "train_augmentation": "random horizontal flip (train split only)",
+  "seed": 42
+}

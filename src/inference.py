@@ -1,0 +1,259 @@
+# ===============================================================
+# Module 6: Inference Engine  (src/inference.py)
+# ---------------------------------------------------------------
+# This file ONLY uses saved weights. There is NO training code and
+# NO dataset loading here.
+#
+# ModelPredictor:
+#   1. loads every saved model listed in weights_manifest.json ONCE
+#      (the 4 baselines now, the Lab 4 proposed model later)
+#   2. predict(image, model_name) gives back:
+#        prediction  -> "real" or "fake"
+#        confidence  -> how sure the model is (0.5 to 1.0)
+#        latency_ms  -> time to preprocess + predict one image
+#        explanation -> Grad-CAM picture (which parts of the face
+#                       the model looked at)
+#
+# The web app (app/app.py) imports this file.
+# You can also test it alone on one image:
+#   python src/inference.py path/to/face.jpg
+# ===============================================================
+
+# Import necessary libraries
+import os
+import sys
+import json
+import time
+
+# Make "from src..." work even when this file is run directly
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import yaml
+import numpy as np
+import tensorflow as tf
+from PIL import Image, ImageOps
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.cm as cm
+
+from src.baselines.models import get_preprocess
+
+
+# Nice names to show in the web app
+DISPLAY_NAMES = {
+    "proposed":       "Proposed model (Lab 4)",
+    "mobilenetv2":    "Baseline 1: MobileNetV2",
+    "efficientnetb0": "Baseline 2: EfficientNet-B0",
+    "resnet50":       "Baseline 3: ResNet-50",
+    "densenet121":    "Baseline 4: DenseNet-121",
+}
+
+# If the model is less sure than this, we show a warning
+LOW_CONFIDENCE = 0.70
+
+# Image files we accept
+ALLOWED_TYPES = ["jpg", "jpeg", "png", "webp", "bmp"]
+
+
+# ---------------------------------------------------------------
+# Input validation
+# ---------------------------------------------------------------
+# Open any input (file path, uploaded file or PIL image) as an RGB image.
+# If the file is not a real image, we raise ValueError with a clear
+# message (the web app shows this message instead of crashing).
+def open_image(raw_input):
+    if raw_input is None:
+        raise ValueError("No image was given. Please upload or take a photo.")
+
+    try:
+        if isinstance(raw_input, Image.Image):
+            image = raw_input
+        else:
+            image = Image.open(raw_input)
+            image.load()                      # really read the pixels (finds broken files)
+    except Exception:
+        raise ValueError("This file is not a valid image or it is corrupted. "
+                         "Please use a JPG, PNG, WEBP or BMP photo.")
+
+    image = ImageOps.exif_transpose(image)    # phone photos: fix rotation
+    image = image.convert("RGB")              # grayscale / PNG with alpha -> RGB
+
+    if image.width < 32 or image.height < 32:
+        raise ValueError(f"The image is too small ({image.width}x{image.height} pixels). "
+                         "Please use a photo of at least 32x32 pixels.")
+    return image
+
+
+# ---------------------------------------------------------------
+# The predictor class
+# ---------------------------------------------------------------
+class ModelPredictor:
+
+    # Load every saved model ONCE
+    def __init__(self, config_path=os.path.join(ROOT, "configs", "config.yaml")):
+        with open(config_path) as f:
+            self.config = yaml.safe_load(f)
+        self.image_size = self.config["image_size"]
+
+        # Read the image size saved by the data pipeline (same as training)
+        pre_path = os.path.join(ROOT, self.config["preprocessors_dir"], "preprocess_config.json")
+        if os.path.exists(pre_path):
+            with open(pre_path) as f:
+                self.image_size = json.load(f)["image_size"][0]
+
+        # Read the manifest (list of saved models)
+        manifest_path = os.path.join(ROOT, self.config["manifest_path"])
+        self.manifest = {}
+        if os.path.exists(manifest_path):
+            with open(manifest_path) as f:
+                self.manifest = json.load(f)
+
+        # Load each model file that exists on disk
+        self.models = {}         # name -> keras model
+        self.preprocess = {}     # name -> preprocess function
+        self.missing = []        # models listed in the manifest but file not found
+        for name, info in self.manifest.items():
+            path = os.path.join(ROOT, info["path"])
+            if not os.path.exists(path):
+                self.missing.append(path)
+                continue
+            print("Loading", path)
+            self.models[name] = tf.keras.models.load_model(path, compile=False)
+
+            # Which preprocessing this model needs.
+            # Baselines: their own name. Proposed model: "preprocess" in the
+            # manifest (for example "efficientnetb0"), or "none" if the model
+            # already scales pixels inside itself.
+            pre_name = info.get("preprocess", name)
+            if pre_name == "none":
+                self.preprocess[name] = lambda x: x
+            else:
+                self.preprocess[name] = get_preprocess(pre_name)
+
+            # Warm-up: the first prediction is always slow, do it now
+            self.predict_probability(name, Image.new("RGB", (self.image_size, self.image_size)))
+
+        # Put the proposed model first in the list, then the baselines
+        self.model_names = [n for n in self.models if n == "proposed"]
+        self.model_names += [n for n in self.models if n != "proposed"]
+
+    # Nice name for the web app
+    def display_name(self, name):
+        return DISPLAY_NAMES.get(name, name)
+
+    # Turn a PIL image into the input tensor (1, 224, 224, 3)
+    def make_input(self, name, image):
+        image = image.resize((self.image_size, self.image_size), Image.BILINEAR)
+        x = np.asarray(image, dtype="float32")        # pixels 0-255, like in training
+        x = np.expand_dims(x, 0)                      # add batch dimension
+        return self.preprocess[name](x)
+
+    # Probability that the image is fake (one number between 0 and 1)
+    def predict_probability(self, name, image):
+        x = self.make_input(name, image)
+        prob = self.models[name](x, training=False)
+        return float(prob[0][0])
+
+    # Main function: predict one image with one model
+    def predict(self, raw_input, model_name=None, explain=True):
+        if model_name is None:
+            model_name = self.model_names[0]
+        if model_name not in self.models:
+            raise ValueError(f"Model '{model_name}' is not loaded.")
+
+        image = open_image(raw_input)                 # validation
+
+        # Time only preprocessing + prediction (not Grad-CAM)
+        start = time.perf_counter()
+        prob_fake = self.predict_probability(model_name, image)
+        latency_ms = (time.perf_counter() - start) * 1000
+
+        prediction = "fake" if prob_fake >= 0.5 else "real"
+        confidence = prob_fake if prediction == "fake" else 1 - prob_fake
+
+        # Grad-CAM picture (if it fails, we still give the prediction)
+        explanation = None
+        if explain:
+            try:
+                explanation = self.grad_cam(model_name, image, prediction)
+            except Exception as error:
+                print("Grad-CAM failed:", error)
+
+        return {
+            "prediction": prediction,
+            "confidence": round(confidence, 4),
+            "prob_fake": round(prob_fake, 4),
+            "latency_ms": round(latency_ms, 1),
+            "low_confidence": confidence < LOW_CONFIDENCE,
+            "explanation": explanation,
+            "model": model_name,
+        }
+
+    # -----------------------------------------------------------
+    # Grad-CAM: which parts of the image made the model decide?
+    # -----------------------------------------------------------
+    # Idea: take the last convolution feature maps, see how much each
+    # map changes the output (the gradient), and add the maps together
+    # using these gradients as weights. Bright areas = important areas.
+    def grad_cam(self, name, image, prediction):
+        model = self.models[name]
+        x = tf.convert_to_tensor(self.make_input(name, image))
+        first = model.layers[0]
+
+        with tf.GradientTape() as tape:
+            if isinstance(first, tf.keras.Model):
+                # Our baselines: [pretrained CNN] -> Dropout -> Dense
+                # The CNN ends with average pooling, so the feature maps are
+                # the input of its last layer.
+                if len(first.output.shape) == 4:
+                    maps_tensor = first.output
+                else:
+                    maps_tensor = first.layers[-1].input
+                feature_model = tf.keras.Model(first.inputs, [maps_tensor, first.output])
+                feature_maps, out = feature_model(x, training=False)
+                for layer in model.layers[1:]:        # the rest of our model (the head)
+                    out = layer(out, training=False)
+            else:
+                # Other models (e.g. a custom functional model):
+                # use the last layer that gives 4D feature maps
+                last_conv = [l for l in model.layers if len(l.output.shape) == 4][-1]
+                feature_model = tf.keras.Model(model.inputs, [last_conv.output, model.output])
+                feature_maps, out = feature_model(x, training=False)
+
+            prob_fake = tf.cast(out[:, 0], tf.float32)
+            # Explain the class that was predicted
+            target = prob_fake if prediction == "fake" else 1 - prob_fake
+
+        grads = tape.gradient(target, feature_maps)
+        feature_maps = tf.cast(feature_maps, tf.float32)[0]   # (h, w, channels)
+        grads = tf.cast(grads, tf.float32)[0]
+
+        weights = tf.reduce_mean(grads, axis=(0, 1))           # one weight per channel
+        heatmap = tf.reduce_sum(feature_maps * weights, axis=-1)
+        heatmap = tf.nn.relu(heatmap)                          # keep positive evidence only
+        heatmap = heatmap / (tf.reduce_max(heatmap) + 1e-8)    # scale to 0-1
+        heatmap = heatmap.numpy()
+
+        # Colour the heatmap and put it on top of the photo
+        heatmap = Image.fromarray(np.uint8(heatmap * 255)).resize(image.size, Image.BILINEAR)
+        colored = cm.jet(np.asarray(heatmap) / 255.0)[:, :, :3]   # RGB 0-1
+        photo = np.asarray(image, dtype="float32") / 255.0
+        overlay = 0.6 * photo + 0.4 * colored
+        return Image.fromarray(np.uint8(overlay * 255))
+
+
+# This part runs only when you call: python src/inference.py image.jpg
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: python src/inference.py path/to/image.jpg")
+
+    predictor = ModelPredictor()
+    if not predictor.model_names:
+        raise SystemExit("No saved models found. Put the .keras files in saved_models/ first.")
+
+    for name in predictor.model_names:
+        result = predictor.predict(sys.argv[1], name, explain=False)
+        print(f"{predictor.display_name(name):<30} -> {result['prediction']:<4} "
+              f"confidence={result['confidence']:.3f}  latency={result['latency_ms']} ms")

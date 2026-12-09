@@ -6,11 +6,11 @@
     "parameters": 2259265,
     "parameters_millions": 2.26,
     "size_mb": 9.17,
-    "best_val_epoch": 6,
-    "epochs_run": 9,
-    "best_val_loss": 0.0512,
-    "best_val_accuracy": 0.982,
-    "train_time_minutes": 6.9,
+    "best_val_epoch": 4,
+    "epochs_run": 7,
+    "best_val_loss": 0.0609,
+    "best_val_accuracy": 0.9783,
+    "train_time_minutes": 7.8,
     "pretrained_on": "ImageNet"
   },
   "efficientnetb0": {
@@ -20,11 +20,11 @@
     "parameters": 4050852,
     "parameters_millions": 4.05,
     "size_mb": 16.25,
-    "best_val_epoch": 10,
-    "epochs_run": 10,
-    "best_val_loss": 0.011,
-    "best_val_accuracy": 0.996,
-    "train_time_minutes": 8.9,
+    "best_val_epoch": 2,
+    "epochs_run": 5,
+    "best_val_loss": 0.0401,
+    "best_val_accuracy": 0.984,
+    "train_time_minutes": 6.3,
     "pretrained_on": "ImageNet"
   },
   "resnet50": {
@@ -34,11 +34,11 @@
     "parameters": 23589761,
     "parameters_millions": 23.59,
     "size_mb": 90.61,
-    "best_val_epoch": 6,
-    "epochs_run": 9,
-    "best_val_loss": 0.0762,
-    "best_val_accuracy": 0.978,
-    "train_time_minutes": 10.2,
+    "best_val_epoch": 7,
+    "epochs_run": 10,
+    "best_val_loss": 0.0497,
+    "best_val_accuracy": 0.981,
+    "train_time_minutes": 10.7,
     "pretrained_on": "ImageNet"
   },
   "densenet121": {
@@ -48,11 +48,11 @@
     "parameters": 7038529,
     "parameters_millions": 7.04,
     "size_mb": 28.29,
-    "best_val_epoch": 9,
-    "epochs_run": 10,
-    "best_val_loss": 0.0234,
-    "best_val_accuracy": 0.9903,
-    "train_time_minutes": 20.0,
+    "best_val_epoch": 2,
+    "epochs_run": 5,
+    "best_val_loss": 0.0663,
+    "best_val_accuracy": 0.973,
+    "train_time_minutes": 14.0,
     "pretrained_on": "ImageNet"
   }
 }

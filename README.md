@@ -20,6 +20,8 @@ src/baselines/models.py          M2: the 4 baseline models
 src/baselines/train_baselines.py M2: trains the 4 models, saves weights + manifest
 src/baselines/check_weights.py   reloads saved weights (live demo)
 src/metrics.py                   M3: shared test-set metrics (reused in Lab 4)
+src/report_results.py            report table + comparison graphs from the metrics CSV
+src/baselines/repair_saved_model.py  one-time fix for the first EfficientNet-B0 save
 saved_models/preprocessors/      train/val/test split CSVs, class_map.json, preprocess_config.json
 saved_models/baselines/          baseline_1..4 *_best.keras (download from the release)
 saved_models/weights_manifest.json  file name, params, size (MB), framework, best val epoch
@@ -34,6 +36,7 @@ python -m src.data_pipeline              # 1. make the split
 python -m src.baselines.train_baselines  # 2. train all 4 baselines
 python -m src.metrics                    # 3. test-set metrics table + plots
 python -m src.baselines.check_weights    # 4. reload check
+python -m src.report_results             # 5. report table + graphs
 ```
 
 The model files are bigger than git allows (ResNet-50 is about 90 MB), so they are attached to the GitHub Release `v1.0-lab3`. Run `python download_weights.py` to get them.

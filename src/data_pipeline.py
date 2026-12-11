@@ -11,6 +11,14 @@
 #   5. Gives a function make_dataset() that other files use to load
 #      images in batches
 #
+# Lab 4 additions (the Lab 3 split is NOT changed):
+#   - strong_aug=True : extra training augmentation for the proposed
+#     model (brightness, contrast, saturation, JPEG compression)
+#   - perturbed=True  : a fixed "social media" version of the test set
+#     (downscaled + JPEG quality 50) to test robustness (Gap G1)
+#   - load_split() also works if Kaggle mounts the dataset in a
+#     different folder than in Lab 3
+#
 # Run it from the project folder:
 #   python -m src.data_pipeline
 # ===============================================================
@@ -128,6 +136,20 @@ def load_split(config, name):
     csv_path = os.path.join(config["preprocessors_dir"], name + "_split.csv")
     df = pd.read_csv(csv_path)
     df["path"] = [os.path.join(config["data_dir"], p) for p in df["path"]]
+
+    # Kaggle sometimes mounts the same dataset in another folder.
+    # If the saved paths do not exist, find the "real_vs_fake" folder
+    # again and fix the start of every path (same images, same split).
+    if not os.path.exists(df["path"].iloc[0]):
+        found = glob.glob(os.path.join(config["data_dir"], "**", "real_vs_fake"), recursive=True)
+        if found:
+            new_root = found[0]
+            df["path"] = [os.path.join(new_root, p.split("real_vs_fake" + os.sep, 1)[-1])
+                          for p in df["path"]]
+            print("Dataset found in a new folder:", new_root)
+        if not os.path.exists(df["path"].iloc[0]):
+            raise SystemExit("Images of the split not found. Attach the '140k Real and Fake "
+                             "Faces' dataset and check data_dir in configs/config.yaml")
     return df
 
 
@@ -139,10 +161,40 @@ def load_image(path, label, image_size):
     return image, label
 
 
+# Lab 4: stronger augmentation (only for training the proposed model)
+# Real-world photos are often darker/brighter and JPEG compressed
+# (WhatsApp, Facebook...). The Lab 3 models never saw that and called
+# almost every outside photo "real" (Gap G1). So during training we
+# randomly change brightness, contrast, colour and JPEG quality.
+def strong_augment(image):
+    image = tf.image.random_flip_left_right(image)
+    image = tf.image.random_brightness(image, max_delta=25.0)       # pixels are 0-255
+    image = tf.image.random_contrast(image, 0.8, 1.2)
+    image = tf.image.random_saturation(image, 0.8, 1.2)
+    image = tf.clip_by_value(image, 0.0, 255.0)
+    # JPEG compression with a random quality between 50 and 100
+    image = tf.image.random_jpeg_quality(image / 255.0, 50, 100) * 255.0
+    return image
+
+
+# Lab 4: a FIXED "social media" version of an image (no randomness),
+# used only to TEST robustness: shrink to half size, enlarge back,
+# then save as JPEG with quality 50.
+def perturb_image(image):
+    size = tf.shape(image)[0]
+    image = tf.image.resize(image, [size // 2, size // 2])
+    image = tf.image.resize(image, [size, size])
+    image = tf.clip_by_value(image, 0.0, 255.0)
+    image = tf.image.adjust_jpeg_quality(image / 255.0, 50) * 255.0
+    return image
+
+
 # Build a tf.data dataset that gives images in batches
 #   preprocess_fn : the model's own preprocess_input function
 #   training      : True only for the train split (shuffle + flip)
-def make_dataset(df, config, preprocess_fn, training=False):
+#   strong_aug    : Lab 4 - use strong_augment() instead of only flip
+#   perturbed     : Lab 4 - test on the fixed "social media" version
+def make_dataset(df, config, preprocess_fn, training=False, strong_aug=False, perturbed=False):
     size = config["image_size"]
     ds = tf.data.Dataset.from_tensor_slices((df["path"].values, df["label"].values.astype("float32")))
 
@@ -153,10 +205,20 @@ def make_dataset(df, config, preprocess_fn, training=False):
     # Read and resize images (in parallel, for speed)
     ds = ds.map(lambda p, y: load_image(p, y, size), num_parallel_calls=tf.data.AUTOTUNE)
 
-    # Simple augmentation, only on training data
-    if training:
+    # Augmentation, only on training data
+    if training and strong_aug:
+        ds = ds.map(lambda x, y: (strong_augment(x), y), num_parallel_calls=tf.data.AUTOTUNE)
+    elif training:
         ds = ds.map(lambda x, y: (tf.image.random_flip_left_right(x), y),
                     num_parallel_calls=tf.data.AUTOTUNE)
+
+    # Robustness test: the same images, compressed like on social media
+    if perturbed:
+        ds = ds.map(lambda x, y: (perturb_image(x), y), num_parallel_calls=tf.data.AUTOTUNE)
+
+    # JPEG steps forget the image shape, so we tell TensorFlow again
+    ds = ds.map(lambda x, y: (tf.ensure_shape(x, [size, size, 3]), y),
+                num_parallel_calls=tf.data.AUTOTUNE)
 
     # Apply the model's own ImageNet preprocessing
     ds = ds.map(lambda x, y: (preprocess_fn(x), y), num_parallel_calls=tf.data.AUTOTUNE)

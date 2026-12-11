@@ -6,7 +6,8 @@
 #
 # ModelPredictor:
 #   1. loads every saved model listed in weights_manifest.json ONCE
-#      (the 4 baselines now, the Lab 4 proposed model later)
+#      (the Lab 4 proposed model + the 4 Lab 3 baselines; a model
+#      whose .keras file is not on disk is simply skipped)
 #   2. predict(image, model_name) gives back:
 #        prediction  -> "real" or "fake"
 #        confidence  -> how sure the model is (0.5 to 1.0)
@@ -14,9 +15,16 @@
 #        explanation -> Grad-CAM picture (which parts of the face
 #                       the model looked at)
 #
-# The web app (app/app.py) imports this file.
-# You can also test it alone on one image:
+# It only reads: configs/config.yaml, saved_models/weights_manifest.json,
+# saved_models/preprocessors/preprocess_config.json and the .keras files.
+#
+# The web app (Week 3) imports this file.
+# Test it alone on one unseen image (uses the proposed model):
 #   python src/inference.py path/to/face.jpg
+# Use another model:
+#   python src/inference.py path/to/face.jpg efficientnetb0
+# Every model:
+#   python src/inference.py path/to/face.jpg all
 # ===============================================================
 
 # Import necessary libraries
@@ -39,11 +47,12 @@ matplotlib.use("Agg")
 import matplotlib.cm as cm
 
 from src.baselines.models import get_preprocess
+import src.proposed_model   # only registers our CBAM layer so Keras can load the file (no training code)
 
 
 # Nice names to show in the web app
 DISPLAY_NAMES = {
-    "proposed":       "Proposed model (Lab 4)",
+    "proposed":       "Proposed: EffNet-CBAM-MS (Lab 4)",
     "mobilenetv2":    "Baseline 1: MobileNetV2",
     "efficientnetb0": "Baseline 2: EfficientNet-B0",
     "resnet50":       "Baseline 3: ResNet-50",
@@ -194,66 +203,96 @@ class ModelPredictor:
     # -----------------------------------------------------------
     # Grad-CAM: which parts of the image made the model decide?
     # -----------------------------------------------------------
-    # Idea: take the last convolution feature maps, see how much each
-    # map changes the output (the gradient), and add the maps together
-    # using these gradients as weights. Bright areas = important areas.
     def grad_cam(self, name, image, prediction):
-        model = self.models[name]
         x = tf.convert_to_tensor(self.make_input(name, image))
-        first = model.layers[0]
+        return grad_cam_overlay(self.models[name], x, image, prediction)
 
-        with tf.GradientTape() as tape:
-            if isinstance(first, tf.keras.Model):
-                # Our baselines: [pretrained CNN] -> Dropout -> Dense
-                # The CNN ends with average pooling, so the feature maps are
-                # the input of its last layer.
-                if len(first.output.shape) == 4:
-                    maps_tensor = first.output
-                else:
-                    maps_tensor = first.layers[-1].input
-                feature_model = tf.keras.Model(first.inputs, [maps_tensor, first.output])
-                feature_maps, out = feature_model(x, training=False)
-                for layer in model.layers[1:]:        # the rest of our model (the head)
-                    out = layer(out, training=False)
+
+# ---------------------------------------------------------------
+# Grad-CAM (also used by compare_models.py for the failure cases)
+# ---------------------------------------------------------------
+# Idea: take the last convolution feature maps, see how much each
+# map changes the output (the gradient), and add the maps together
+# using these gradients as weights. Bright areas = important areas.
+#   model      : a loaded keras model
+#   x          : the preprocessed input, shape (1, 224, 224, 3)
+#   image      : the original PIL image (for the overlay)
+#   prediction : "fake" or "real" (the class we explain)
+def grad_cam_overlay(model, x, image, prediction):
+    first = model.layers[0]
+    layer_names = [l.name for l in model.layers]
+
+    with tf.GradientTape() as tape:
+        if "gradcam_features" in layer_names:
+            # Our proposed model: the attended 7x7x1280 features (after CBAM)
+            maps_tensor = model.get_layer("gradcam_features").output
+            feature_model = tf.keras.Model(model.inputs, [maps_tensor, model.output])
+            feature_maps, out = feature_model(x, training=False)
+        elif isinstance(first, tf.keras.Model):
+            # Our baselines: [pretrained CNN] -> Dropout -> Dense
+            # The CNN ends with average pooling, so the feature maps are
+            # the input of its last layer.
+            if len(first.output.shape) == 4:
+                maps_tensor = first.output
             else:
-                # Other models (e.g. a custom functional model):
-                # use the last layer that gives 4D feature maps
-                last_conv = [l for l in model.layers if len(l.output.shape) == 4][-1]
-                feature_model = tf.keras.Model(model.inputs, [last_conv.output, model.output])
-                feature_maps, out = feature_model(x, training=False)
+                maps_tensor = first.layers[-1].input
+            feature_model = tf.keras.Model(first.inputs, [maps_tensor, first.output])
+            feature_maps, out = feature_model(x, training=False)
+            for layer in model.layers[1:]:        # the rest of our model (the head)
+                out = layer(out, training=False)
+        else:
+            # Any other model: use the last layer that gives 4D feature maps
+            last_conv = [l for l in model.layers if len(l.output.shape) == 4][-1]
+            feature_model = tf.keras.Model(model.inputs, [last_conv.output, model.output])
+            feature_maps, out = feature_model(x, training=False)
 
-            prob_fake = tf.cast(out[:, 0], tf.float32)
-            # Explain the class that was predicted
-            target = prob_fake if prediction == "fake" else 1 - prob_fake
+        prob_fake = tf.cast(out[:, 0], tf.float32)
+        # Explain the class that was predicted
+        target = prob_fake if prediction == "fake" else 1 - prob_fake
 
-        grads = tape.gradient(target, feature_maps)
-        feature_maps = tf.cast(feature_maps, tf.float32)[0]   # (h, w, channels)
-        grads = tf.cast(grads, tf.float32)[0]
+    grads = tape.gradient(target, feature_maps)
+    feature_maps = tf.cast(feature_maps, tf.float32)[0]   # (h, w, channels)
+    grads = tf.cast(grads, tf.float32)[0]
 
-        weights = tf.reduce_mean(grads, axis=(0, 1))           # one weight per channel
-        heatmap = tf.reduce_sum(feature_maps * weights, axis=-1)
-        heatmap = tf.nn.relu(heatmap)                          # keep positive evidence only
-        heatmap = heatmap / (tf.reduce_max(heatmap) + 1e-8)    # scale to 0-1
-        heatmap = heatmap.numpy()
+    weights = tf.reduce_mean(grads, axis=(0, 1))           # one weight per channel
+    heatmap = tf.reduce_sum(feature_maps * weights, axis=-1)
+    heatmap = tf.nn.relu(heatmap)                          # keep positive evidence only
+    heatmap = heatmap / (tf.reduce_max(heatmap) + 1e-8)    # scale to 0-1
+    heatmap = heatmap.numpy()
 
-        # Colour the heatmap and put it on top of the photo
-        heatmap = Image.fromarray(np.uint8(heatmap * 255)).resize(image.size, Image.BILINEAR)
-        colored = cm.jet(np.asarray(heatmap) / 255.0)[:, :, :3]   # RGB 0-1
-        photo = np.asarray(image, dtype="float32") / 255.0
-        overlay = 0.6 * photo + 0.4 * colored
-        return Image.fromarray(np.uint8(overlay * 255))
+    # Colour the heatmap and put it on top of the photo
+    heatmap = Image.fromarray(np.uint8(heatmap * 255)).resize(image.size, Image.BILINEAR)
+    colored = cm.jet(np.asarray(heatmap) / 255.0)[:, :, :3]   # RGB 0-1
+    photo = np.asarray(image, dtype="float32") / 255.0
+    overlay = 0.6 * photo + 0.4 * colored
+    return Image.fromarray(np.uint8(overlay * 255))
 
 
 # This part runs only when you call: python src/inference.py image.jpg
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        raise SystemExit("Usage: python src/inference.py path/to/image.jpg")
+        raise SystemExit("Usage: python src/inference.py path/to/image.jpg [model name | all]")
 
     predictor = ModelPredictor()
     if not predictor.model_names:
         raise SystemExit("No saved models found. Put the .keras files in saved_models/ first.")
 
-    for name in predictor.model_names:
-        result = predictor.predict(sys.argv[1], name, explain=False)
-        print(f"{predictor.display_name(name):<30} -> {result['prediction']:<4} "
-              f"confidence={result['confidence']:.3f}  latency={result['latency_ms']} ms")
+    # Which model(s): the proposed model by default
+    choice = sys.argv[2] if len(sys.argv) > 2 else predictor.model_names[0]
+    names = predictor.model_names if choice == "all" else [choice]
+
+    out_dir = os.path.join(ROOT, predictor.config["experiments_dir"])
+    os.makedirs(out_dir, exist_ok=True)
+    print("\nImage:", sys.argv[1])
+    for name in names:
+        result = predictor.predict(sys.argv[1], name)
+
+        # Save the Grad-CAM picture next to the other results
+        cam_path = os.path.join(out_dir, f"inference_gradcam_{name}.png")
+        if result["explanation"] is not None:
+            result["explanation"].save(cam_path)
+
+        print(f"{predictor.display_name(name):<36} -> {result['prediction'].upper():<4} "
+              f"confidence={result['confidence']:.3f}  latency={result['latency_ms']} ms"
+              f"{'  (LOW CONFIDENCE)' if result['low_confidence'] else ''}")
+        print(f"{'':<36}    Grad-CAM saved to {cam_path}")

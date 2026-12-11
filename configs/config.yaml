@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------
-# Settings for the whole project (Lab 3)
+# Settings for the whole project (Lab 3 + Lab 4)
 # Change values here, not inside the .py files
 # ---------------------------------------------------------------
 
@@ -47,3 +47,21 @@ experiments_dir: experiments
 # from the v1.0-lab3 release). Change this to your own username/repo.
 github_repo: mustabshiranasir/deepfake-detection
 release_tag: v1.0-lab3
+
+# ---------------------------------------------------------------
+# Lab 4: Proposed model (EfficientNet-B0 + CBAM + multi-scale fusion)
+# The training budget is the SAME as the baselines (Adam 1e-4,
+# batch 32, max 10 epochs, early stopping patience 3), so the
+# comparison with Lab 3 is fair.
+# ---------------------------------------------------------------
+proposed_backbone: efficientnetb0   # best Lab 3 baseline (99.60%)
+cbam_reduction: 16                  # CBAM channel attention: 1280 -> 80 -> 1280
+mid_layer: block5c_add              # 14x14x112 mid-level features for the skip branch
+mid_channels: 128                   # mid features are projected to 128 channels
+dropout: 0.3                        # same dropout as the baselines
+label_smoothing: 0.1                # training enhancement (0 = normal loss)
+
+# Output folders for Lab 4
+proposed_dir: saved_models/proposed
+ablations_dir: saved_models/ablations
+release_tag_lab4: v2.0-lab4

@@ -1,6 +1,6 @@
 path,true,pred,prob_fake,confidence,case_type,brightness,sharpness,root_cause_hint
-/kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/fake/V23LPAAOHK.jpg,fake,real,0.0237,0.9763,error,74.1,992.3,"fake missed: very realistic StyleGAN face, few visible artifacts; model was confidently wrong"
+/kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/fake/V23LPAAOHK.jpg,fake,real,0.0238,0.9762,error,74.1,992.3,"fake missed: very realistic StyleGAN face, few visible artifacts; model was confidently wrong"
 /kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/real/67168.jpg,real,fake,0.9556,0.9556,error,138.4,707.9,real flagged as fake: unusual real photo; model was confidently wrong
-/kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/real/42263.jpg,real,fake,0.9461,0.9461,error,29.2,911.4,real flagged as fake: unusual real photo; dark image; model was confidently wrong
+/kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/real/42263.jpg,real,fake,0.9462,0.9462,error,29.2,911.4,real flagged as fake: unusual real photo; dark image; model was confidently wrong
 /kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/fake/ZTXJA9ZRJE.jpg,fake,real,0.0572,0.9428,error,132.2,393.2,"fake missed: very realistic StyleGAN face, few visible artifacts; blurry / smooth skin (looks like GAN smoothing); model was confidently wrong"
-/kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/real/19345.jpg,real,fake,0.9361,0.9361,error,109.4,1150.6,real flagged as fake: unusual real photo; model was confidently wrong
+/kaggle/input/datasets/xhlulu/140k-real-and-fake-faces/real_vs_fake/real-vs-fake/train/real/19345.jpg,real,fake,0.9362,0.9362,error,109.4,1150.6,real flagged as fake: unusual real photo; model was confidently wrong

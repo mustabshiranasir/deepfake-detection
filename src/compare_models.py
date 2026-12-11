@@ -7,7 +7,8 @@
 #
 # This file:
 #   1. tests the proposed model with src/metrics.py evaluate_model()
-#   2. tests every baseline whose .keras file is on disk the same way
+#   2. tests every baseline (and the custom CNN, if trained) whose .keras
+#      file is on disk the same way
 #      (if a baseline file is missing, its numbers are taken from the
 #       Lab 3 table experiments/lab3_baselines_table.csv, which was
 #       made by the same metrics.py on the same test set)
@@ -50,6 +51,8 @@ MODELS = {
     "efficientnetb0": ("Baseline 2", "EfficientNet-B0", "Reza et al., PLOS ONE 2026"),
     "resnet50":       ("Baseline 3", "ResNet-50",       "Alrahhal et al., Sci. Reports 2026"),
     "densenet121":    ("Baseline 4", "DenseNet-121",    "Jheelan & Pudaruth, Computers 2025"),
+    "custom":         ("Custom (scratch)", "Custom CNN",
+                       "Our own 5-block CNN, random start (no pretraining)"),
     "proposed":       ("Proposed (Ours)", "EffNet-CBAM-MS",
                        "EfficientNet-B0 + CBAM + multi-scale fusion + robust training"),
 }
@@ -118,11 +121,15 @@ if __name__ == "__main__":
     probabilities = {}        # model -> predicted probabilities (for curves)
 
     # ---------- Step 1: evaluate every model ----------
-    for name in config["baselines"] + ["proposed"]:
+    # The custom CNN (src/train_custom.py) is added only if it was trained
+    names = config["baselines"] + (["custom"] if "custom" in manifest else []) + ["proposed"]
+    for name in names:
         category, nice_name, reference = MODELS[name]
         info = manifest.get(name, {})
         path = info.get("path", "")
-        preprocess = get_preprocess(info.get("preprocess", name))
+        pre_name = info.get("preprocess", name)
+        # "none" = the model scales the pixels itself (custom CNN)
+        preprocess = (lambda x: x) if pre_name == "none" else get_preprocess(pre_name)
 
         if os.path.exists(path):
             # Same metrics.py function as Lab 3 (also saves a confusion matrix)

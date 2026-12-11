@@ -53,6 +53,7 @@ import src.proposed_model   # only registers our CBAM layer so Keras can load th
 # Nice names to show in the web app
 DISPLAY_NAMES = {
     "proposed":       "Proposed: EffNet-CBAM-MS (Lab 4)",
+    "custom":         "Custom CNN (from scratch)",
     "mobilenetv2":    "Baseline 1: MobileNetV2",
     "efficientnetb0": "Baseline 2: EfficientNet-B0",
     "resnet50":       "Baseline 3: ResNet-50",

@@ -8,12 +8,15 @@
 #   1. loads every saved model listed in weights_manifest.json ONCE
 #      (the Lab 4 proposed model + the 4 Lab 3 baselines; a model
 #      whose .keras file is not on disk is simply skipped)
-#   2. predict(image, model_name) gives back:
+#   2. predict(image, model_name) first finds the face and cuts a
+#      square around it, like the training images (src/face_crop.py),
+#      then gives back:
 #        prediction  -> "real" or "fake"
 #        confidence  -> how sure the model is (0.5 to 1.0)
 #        latency_ms  -> time to preprocess + predict one image
 #        explanation -> Grad-CAM picture (which parts of the face
 #                       the model looked at)
+#        face_found, crop_note, model_input -> what the face crop did
 #
 # It only reads: configs/config.yaml, saved_models/weights_manifest.json,
 # saved_models/preprocessors/preprocess_config.json and the .keras files.
@@ -25,6 +28,8 @@
 #   python src/inference.py path/to/face.jpg efficientnetb0
 # Every model:
 #   python src/inference.py path/to/face.jpg all
+# Without the face crop (old behaviour, to compare):
+#   python src/inference.py path/to/face.jpg proposed nocrop
 # ===============================================================
 
 # Import necessary libraries
@@ -48,6 +53,7 @@ import matplotlib.cm as cm
 
 from src.baselines.models import get_preprocess
 import src.proposed_model   # only registers our CBAM layer so Keras can load the file (no training code)
+from src.face_crop import crop_face
 
 
 # Nice names to show in the web app
@@ -167,7 +173,8 @@ class ModelPredictor:
         return float(prob[0][0])
 
     # Main function: predict one image with one model
-    def predict(self, raw_input, model_name=None, explain=True):
+    #   crop=True : find the face and cut a square around it first
+    def predict(self, raw_input, model_name=None, explain=True, crop=True):
         if model_name is None:
             model_name = self.model_names[0]
         if model_name not in self.models:
@@ -177,6 +184,14 @@ class ModelPredictor:
 
         # Time only preprocessing + prediction (not Grad-CAM)
         start = time.perf_counter()
+
+        # Face crop: make the photo look like a training image
+        # (square, face filling most of it). See src/face_crop.py
+        if crop:
+            image, crop_info = crop_face(image)
+        else:
+            crop_info = {"face_found": None, "note": "Face crop switched off: whole photo used."}
+
         prob_fake = self.predict_probability(model_name, image)
         latency_ms = (time.perf_counter() - start) * 1000
 
@@ -199,6 +214,9 @@ class ModelPredictor:
             "low_confidence": confidence < LOW_CONFIDENCE,
             "explanation": explanation,
             "model": model_name,
+            "face_found": crop_info["face_found"],   # True / False (None = crop off)
+            "crop_note": crop_info["note"],          # short text for the web app
+            "model_input": image,                    # the (cropped) picture the model saw
         }
 
     # -----------------------------------------------------------
@@ -281,17 +299,20 @@ if __name__ == "__main__":
     # Which model(s): the proposed model by default
     choice = sys.argv[2] if len(sys.argv) > 2 else predictor.model_names[0]
     names = predictor.model_names if choice == "all" else [choice]
+    use_crop = "nocrop" not in sys.argv[3:]
 
     out_dir = os.path.join(ROOT, predictor.config["experiments_dir"])
     os.makedirs(out_dir, exist_ok=True)
     print("\nImage:", sys.argv[1])
     for name in names:
-        result = predictor.predict(sys.argv[1], name)
+        result = predictor.predict(sys.argv[1], name, crop=use_crop)
 
-        # Save the Grad-CAM picture next to the other results
+        # Save the Grad-CAM picture and the cropped input next to the other results
         cam_path = os.path.join(out_dir, f"inference_gradcam_{name}.png")
         if result["explanation"] is not None:
             result["explanation"].save(cam_path)
+        result["model_input"].save(os.path.join(out_dir, "inference_model_input.png"))
+        print("Face crop:", result["crop_note"])
 
         print(f"{predictor.display_name(name):<36} -> {result['prediction'].upper():<4} "
               f"confidence={result['confidence']:.3f}  latency={result['latency_ms']} ms"

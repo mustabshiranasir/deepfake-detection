@@ -54,5 +54,48 @@
     "best_val_accuracy": 0.9903,
     "train_time_minutes": 20.0,
     "pretrained_on": "ImageNet"
+  },
+  "proposed": {
+    "filename": "best_model.keras",
+    "path": "saved_models/proposed/best_model.keras",
+    "framework": "TensorFlow 2.21.0 / Keras",
+    "parameters": 4272087,
+    "parameters_millions": 4.27,
+    "size_mb": 17.14,
+    "best_val_epoch": 9,
+    "epochs_run": 10,
+    "best_val_loss": 0.2232,
+    "best_val_accuracy": 0.9873,
+    "train_time_minutes": 14.9,
+    "pretrained_on": "ImageNet",
+    "use_cbam": true,
+    "use_multiscale": true,
+    "robust_training": true,
+    "display_name": "Proposed: EffNet-CBAM-MS",
+    "preprocess": "efficientnetb0",
+    "release_tag": "v2.0-lab4",
+    "enhancements": [
+      "CBAM channel + spatial attention with residual path on the 7x7x1280 features",
+      "Multi-scale skip fusion of 14x14 mid-level features (block5c_add)",
+      "Label smoothing 0.1 + strong augmentation (brightness, contrast, saturation, JPEG 50-100)"
+    ]
+  },
+  "custom": {
+    "filename": "custom_cnn.keras",
+    "path": "saved_models/custom/custom_cnn.keras",
+    "display_name": "Custom CNN (from scratch)",
+    "framework": "TensorFlow 2.21.0 / Keras",
+    "parameters": 981697,
+    "parameters_millions": 0.98,
+    "size_mb": 3.83,
+    "best_val_epoch": 6,
+    "epochs_run": 9,
+    "best_val_loss": 0.5386,
+    "best_val_accuracy": 0.7303,
+    "train_time_minutes": 3.5,
+    "learning_rate": 0.001,
+    "pretrained_on": "none (random weights)",
+    "preprocess": "none",
+    "release_tag": "v2.0-lab4"
   }
 }
